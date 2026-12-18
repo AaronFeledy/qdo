@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run test
+      - run: bun run build
+      - name: Smoke test Node bundle
+        run: |
+          node dist/qdo.js --version
+          node dist/qdo.js --help
+          node dist/qdo.js init bash | bash -n
+      - name: Shellcheck bash init (Linux)
+        if: runner.os == 'Linux'
+        run: node dist/qdo.js init bash | shellcheck -s bash -
+      - name: Smoke test compiled binary
+        run: |
+          bun run build:bin
+          ./dist/qdo --version
+          ./dist/qdo init bash | bash -n
