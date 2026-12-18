@@ -98,7 +98,7 @@ export function renderFishInit(options: InitOptions): string {
     "                read -l -P '$ ' -c \"$payload\" edited </dev/tty",
     "                or return 130",
     "            else",
-    '                set -l edit_file (mktemp "$tmpdir/qdo-edit.XXXXXX.sh")',
+    '                set -l edit_file (mktemp "$tmpdir/qdo-edit.XXXXXX")',
     "                or return 1",
     '                printf \'%s\\n\' "$payload" > "$edit_file"',
     "                set -l editor_cmd vi",

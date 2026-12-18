@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { generateInit, validateCommandName } from "../src/init/index";
 import { findOnPath } from "../src/path-util";
 import type { InitOptions, ShellName } from "../src/types";
-import { mergedEnv, runPty, shQuote, writeExecutable } from "./helpers";
+import { mergedEnv, runPty, runPtyInteractive, shQuote, writeExecutable } from "./helpers";
 
 let directory = "";
 
@@ -284,7 +284,7 @@ describe("bash wrapper behavior", () => {
     expect(result.stdout).not.toContain("$ printf 'CONFIRMED_OK");
   });
 
-  it("edits a multi-line command with $EDITOR and runs it after confirmation", () => {
+  it("edits a multi-line command with $EDITOR and runs it after confirmation", async () => {
     const editor = writeExecutable(
       path.join(directory, "editor"),
       ["#!/usr/bin/env bash", 'printf "echo EDITED_MULTILINE_OK\\n" > "$1"'].join("\n"),
@@ -296,13 +296,12 @@ describe("bash wrapper behavior", () => {
       VISUAL: "",
       TERM: "xterm-256color",
     });
-    const command = `printf 'y' | script -qec ${shQuote(`bash --noprofile --norc ${shQuote(fixture.script)}`)} /dev/null`;
-    const result = spawnSync("/bin/bash", ["-c", command], {
-      env: fixture.env,
-      encoding: "utf8",
-      timeout: 20000,
+    const command = `bash --noprofile --norc ${shQuote(fixture.script)}`;
+    const result = await runPtyInteractive(command, fixture.env, {
+      waitFor: "Run edited command?",
+      send: "y",
     });
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("EDITED_MULTILINE_OK");
+    expect(result.output).toContain("EDITED_MULTILINE_OK");
   });
 });

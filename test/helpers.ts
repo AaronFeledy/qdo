@@ -26,21 +26,57 @@ export interface PtyResult {
   readonly output: string;
 }
 
-function scriptArgs(shellCommand: string): readonly string[] {
-  return process.platform === "darwin"
-    ? ["-q", "/dev/null", "/bin/bash", "-c", shellCommand]
-    : ["-qec", shellCommand, "/dev/null"];
+export interface InteractiveTrigger {
+  readonly waitFor: string;
+  readonly send: string;
 }
+
+const PTY_RUNNER_PY = [
+  "import os, pty, select, subprocess, sys, time",
+  "cmd = sys.argv[1]",
+  "wait_for = sys.argv[2].encode('utf-8') if len(sys.argv) > 2 else b''",
+  "send_data = sys.argv[3].encode('utf-8') if len(sys.argv) > 3 else b''",
+  "master, slave = pty.openpty()",
+  "proc = subprocess.Popen(['/bin/bash', '-c', cmd], stdin=slave, stdout=slave, stderr=slave, close_fds=True, start_new_session=True)",
+  "os.close(slave)",
+  "out = bytearray()",
+  "sent = (len(send_data) == 0)",
+  "if not sent and len(wait_for) == 0:",
+  "    os.write(master, send_data)",
+  "    sent = True",
+  "deadline = time.time() + 18.0",
+  "while time.time() < deadline:",
+  "    r, _, _ = select.select([master], [], [], 0.05)",
+  "    if r:",
+  "        try:",
+  "            chunk = os.read(master, 4096)",
+  "        except OSError:",
+  "            break",
+  "        if not chunk:",
+  "            break",
+  "        out.extend(chunk)",
+  "        if not sent and wait_for in out:",
+  "            os.write(master, send_data)",
+  "            sent = True",
+  "    elif proc.poll() is not None:",
+  "        break",
+  "os.close(master)",
+  "if proc.poll() is None:",
+  "    proc.kill()",
+  "code = proc.wait()",
+  "sys.stdout.buffer.write(out)",
+  "sys.stdout.buffer.flush()",
+  "sys.exit(code if code >= 0 else 128 + (-code))",
+].join("\n");
 
 export function runPty(
   shellCommand: string,
   env: Readonly<Record<string, string>>,
   input = "",
 ): PtyResult {
-  const result = spawnSync("script", [...scriptArgs(shellCommand)], {
+  const result = spawnSync("python3", ["-c", PTY_RUNNER_PY, shellCommand, "", input], {
     env: mergedEnv(env),
     encoding: "utf8",
-    input,
     timeout: 20000,
   });
   return {
@@ -49,33 +85,23 @@ export function runPty(
   };
 }
 
-export interface InteractiveTrigger {
-  readonly waitFor: string;
-  readonly send: string;
-}
-
 export function runPtyInteractive(
   shellCommand: string,
   env: Readonly<Record<string, string>>,
   trigger: InteractiveTrigger,
 ): Promise<PtyResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn("script", [...scriptArgs(shellCommand)], {
+    const child = spawn("python3", ["-c", PTY_RUNNER_PY, shellCommand, trigger.waitFor, trigger.send], {
       env: mergedEnv(env),
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
-    let sent = false;
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       resolve({ status: null, output: `${output}\n[timeout waiting for "${trigger.waitFor}"]` });
-    }, 15000);
+    }, 20000);
     const onData = (chunk: Buffer | string): void => {
       output += typeof chunk === "string" ? chunk : chunk.toString("utf8");
-      if (!sent && output.includes(trigger.waitFor)) {
-        sent = true;
-        if (child.stdin !== null) child.stdin.write(trigger.send);
-      }
     };
     child.stdout.on("data", onData);
     child.stderr.on("data", onData);

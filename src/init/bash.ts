@@ -93,7 +93,7 @@ export function renderBashInit(options: InitOptions): string {
     "        fi",
     "      else",
     '        local edit_file="" reply=""',
-    '        edit_file=$(mktemp "${TMPDIR:-/tmp}/qdo-edit.XXXXXX.sh") || return 1',
+    '        edit_file=$(mktemp "${TMPDIR:-/tmp}/qdo-edit.XXXXXX") || return 1',
     `        printf '%s\\n' "$payload" > "$edit_file"`,
     '        ${VISUAL:-${EDITOR:-vi}} "$edit_file" </dev/tty >/dev/tty',
     "        local ed_rc=$?",
